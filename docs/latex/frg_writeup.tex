@@ -1,0 +1,381 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[dvipsnames]{xcolor}
+\usepackage[colorlinks=true,linkcolor=MidnightBlue,citecolor=MidnightBlue,urlcolor=MidnightBlue]{hyperref}
+
+\setlist{itemsep=2pt,topsep=4pt}
+\setlength{\parskip}{4pt}
+\setlength{\parindent}{0pt}
+
+% ---------- notation ----------
+\newcommand{\ub}{\bar{u}}
+\newcommand{\pb}{\bar{p}}
+\newcommand{\Gk}{\Gamma_\kappa}
+\newcommand{\Gt}{\tilde{\Gamma}_\kappa}
+\newcommand{\Rk}{R_\kappa}
+\newcommand{\Nk}{N_\kappa}
+\newcommand{\dk}{\partial_\kappa}
+\newcommand{\Guu}{G^{u\ub}}
+\newcommand{\GUU}{G^{uu}}
+\newcommand{\Dt}{\tilde{D}_t}
+\newcommand{\bx}{\mathbf{x}}
+\newcommand{\lh}{\hat{\ell}}
+\newcommand{\ph}{\hat{p}}
+\newcommand{\Tr}{\mathrm{Tr}}
+
+\title{\textbf{Functional Renormalization Group for Navier--Stokes Turbulence}\\[4pt]
+\large Research statement: ongoing work}
+\author{Sai Siddhartha Bajrang Kancharlapalli\\[2pt]
+\small Dual Degree (B.Tech + M.Tech), Department of Aerospace Engineering\\
+\small Indian Institute of Technology Madras\\
+\small \href{mailto:ae22b002@smail.iitm.ac.in}{\texttt{ae22b002@smail.iitm.ac.in}}}
+\date{15 December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+I am using the nonperturbative (functional) renormalization group (NPRG) to study fully developed, homogeneous and isotropic turbulence. The goal is to obtain the scaling of higher-order structure functions, and the relations between their exponents, from the symmetries of the Navier--Stokes field theory. Building on the Ward identities established by Canet, Delamotte and Wschebor~\cite{Canet2015,Canet2016}, I have constructed a novel ansatz for the effective average action, derived the resulting flow equations in both the transverse and longitudinal sectors, and written a numerical solver for them. First runs with $32$ momentum, $32$ frequency and $32$ RG-scale points do not yet show the expected scaling. I am now doing grid-convergence tests.
+\end{abstract}
+
+% =====================================================================
+\section{Introduction}
+
+In fully developed turbulence, velocity statistics show power laws in the inertial range. Kolmogorov's 1941 theory (K41) predicts $E(p)\sim\varepsilon^{2/3}p^{-5/3}$ for the energy spectrum and $\zeta_n=n/3$ for the exponents of the structure functions~\cite{Kolmogorov1941,Frisch1995}. Experiments and simulations show that $\zeta_n$ deviates from $n/3$ at higher $n$~\cite{Frisch1995}. Deriving these exponents from the Navier--Stokes equation is still an open problem.
+
+The renormalization group (RG) is the natural tool for scale invariance. Perturbative RG has no small parameter for turbulence. The NPRG avoids this~\cite{Delamotte2012}. It works with a scale-dependent effective action and an exact flow equation~\cite{Wetterich1993}, and it uses the exact symmetries of the field theory to close the flow~\cite{Canet2015}.
+
+My work builds on the following results:
+\begin{itemize}
+  \item \textbf{NPRG formalism and fixed point}~\cite{Canet2016}. The NPRG was set up for the stochastically forced Navier--Stokes equation. The fixed point for fully developed turbulence was found in $d=2$ and $d=3$. The energy spectrum and the second- and third-order structure functions were derived, with deviations from dimensional scaling.
+  \item \textbf{Review}~\cite{Canet2022}. Summarises the FRG approach to turbulence: Ward identities, the ansatz, the fixed-point spectrum and structure functions.
+  \item \textbf{Spatio-temporal velocity correlations}~\cite{Canet2017}. The two-point velocity correlation was derived at large wavenumbers. It depends on $tp$, not $tp^{z}$ (sweeping), and agrees with DNS.
+  \item \textbf{Scalar turbulence}~\cite{Pagani2021}. The same closure was extended to a passive scalar.
+  \item \textbf{$n$-point correlation functions}~\cite{Tarpin2018}. Closed flow equations were derived for generic $n$-point correlation and response functions at large wavenumbers.
+\end{itemize}
+
+\paragraph{My contributions.} The symmetries and Ward identities in Section~\ref{sec:background} are known results~\cite{Canet2015,Canet2016,Canet2022}. My own work is:
+\begin{enumerate}
+  \item a novel ansatz for the effective average action, in which the running functions depend on the covariant material derivative (Section~\ref{sec:ansatz});
+  \item the flow equations for this ansatz, derived in both the transverse and longitudinal sectors (Section~\ref{sec:flow});
+  \item a numerical code that solves these flow equations (Section~\ref{sec:numerics}).
+\end{enumerate}
+
+% =====================================================================
+\section{Problem}
+
+The longitudinal structure function of order $n$ is
+\begin{equation}
+S_n(\ell)=\left\langle\left\{\left[\mathbf{u}(t,\bx+\bm{\ell})-\mathbf{u}(t,\bx)\right]\cdot\frac{\bm{\ell}}{\ell}\right\}^{n}\right\rangle\sim\ell^{\zeta_n},
+\qquad \zeta_n^{\mathrm{K41}}=\frac{n}{3}.
+\label{eq:Sn}
+\end{equation}
+My aim is to obtain $\zeta_n$, and the relations between them, from symmetry arguments within a systematic NPRG treatment. The questions are:
+\begin{enumerate}
+  \item Does the NPRG fixed point give $\zeta_2=2/3$, $\zeta_3=1$ and $E(p)\sim p^{-5/3}$?
+  \item How do $\zeta_n$ for $n>3$ deviate from $n/3$?
+  \item Which exponent relations follow only from the Ward identities, and which depend on the truncation?
+\end{enumerate}
+To answer these, I go beyond the leading-order ansatz of~\cite{Canet2016,Canet2022}. I keep a general dependence of the running functions on the covariant time derivative. I derive the flow equations in both the transverse and longitudinal sectors.
+
+% =====================================================================
+\section{Background: symmetries and Ward identities}
+\label{sec:background}
+
+This section summarises known results from~\cite{Canet2015,Canet2016,Canet2022}. I include them because they constrain the ansatz in Section~\ref{sec:ansatz}.
+
+\paragraph{Notation.}
+$x\equiv(t,\bx)$ and $\int_x\equiv\int dt\,d^d\bx$. Greek indices $\alpha,\beta,\dots$ and Latin indices $i,j,\dots$ label Cartesian components; repeated indices are summed. The fields are the velocity $u_\alpha$, the response velocity $\ub_\alpha$, the pressure $p$ and the response pressure $\pb$. $\kappa$ is the RG scale and $\Gk$ the effective average action. $\Nk$ is the forcing covariance and $\Rk$ the regulator. $\rho$ is the density and $\lambda$ the coupling of the advective term. The projectors are
+\begin{equation}
+P^{T}_{\alpha\beta}(\mathbf{p})\equiv P^{\perp}_{\alpha\beta}(\mathbf{p})=\delta_{\alpha\beta}-\frac{p_\alpha p_\beta}{p^2},
+\qquad
+P^{L}_{\alpha\beta}(\mathbf{p})\equiv P^{\parallel}_{\alpha\beta}(\mathbf{p})=\frac{p_\alpha p_\beta}{p^2}.
+\end{equation}
+
+The starting point is the Martin--Siggia--Rose--Janssen--de~Dominicis action $S=S_0+S_\kappa$ of the stochastically forced Navier--Stokes equation~\cite{MSR1973,Janssen1976}. $S_0$ is the bare action and $S_\kappa$ holds $\Nk$ and $\Rk$. The action has three gauged symmetries~\cite{Canet2015,Canet2016}: (i) a shift of the pressure fields, (ii) a time-gauged Galilean transformation, (iii) a time-gauged shift of the response fields.
+
+\paragraph{Time-gauged Galilean transformation.} For an infinitesimal $\epsilon_\alpha(t)$,
+\begin{equation}
+\delta u_\alpha=-\dot\epsilon_\alpha+\epsilon_\beta\,\partial_\beta u_\alpha,\qquad
+\delta\ub_\alpha=\epsilon_\beta\,\partial_\beta\ub_\alpha,\qquad
+\delta p=\epsilon_\beta\,\partial_\beta p,\qquad
+\delta\pb=\epsilon_\beta\,\partial_\beta\pb .
+\label{eq:galilean}
+\end{equation}
+A constant $\epsilon$ gives a translation and $\epsilon(t)=\epsilon t$ gives the usual Galilean boost. Only the term with $D_tu_\alpha=\partial_tu_\alpha+u_\beta\partial_\beta u_\alpha$ is not invariant:
+\begin{equation}
+\delta\int_x \ub_\alpha\,D_tu_\alpha=-\int_x\ddot\epsilon_\alpha(t)\,\ub_\alpha(x).
+\end{equation}
+
+\paragraph{Time-gauged shift of the response fields.} For an infinitesimal $\bar\epsilon_\alpha(t)$,
+\begin{equation}
+\delta\ub_\alpha=\bar\epsilon_\alpha(t),\qquad \delta\pb=u_\beta\,\bar\epsilon_\beta(t),\qquad
+\delta S=-\int_x\dot{\bar\epsilon}_\beta(t)\,u_\beta(x).
+\label{eq:shift}
+\end{equation}
+
+\paragraph{Ward identities.} The pressure shift means the pressure sector is not renormalized,
+\begin{equation}
+\frac{\delta\Gk}{\delta p(x)}=\frac{\delta S_0}{\delta p(x)},\qquad
+\frac{\delta\Gk}{\delta\pb(x)}=\frac{\delta S_0}{\delta\pb(x)}.
+\end{equation}
+The Galilean symmetry~\eqref{eq:galilean} gives
+\begin{equation}
+\int_x\left\{\left[\delta_{\alpha\beta}\partial_t+\partial_\beta u_\alpha\right]\frac{\delta\Gk}{\delta u_\alpha}
++\partial_\beta\ub_\alpha\frac{\delta\Gk}{\delta\ub_\alpha}
++\partial_\beta p\,\frac{\delta\Gk}{\delta p}
++\partial_\beta\pb\,\frac{\delta\Gk}{\delta\pb}\right\}
+=-\int_x\partial_t^2\,\ub_\beta ,
+\end{equation}
+and the response-field shift~\eqref{eq:shift} gives
+\begin{equation}
+\int_x\left\{\frac{\delta\Gk}{\delta\ub_\alpha}+u_\alpha\frac{\delta\Gk}{\delta\pb}\right\}=\int_x\partial_tu_\alpha .
+\end{equation}
+So, apart from $\int_x\ub_\alpha D_tu_\alpha$, which keeps its bare form, $\Gk$ is invariant under both gauged transformations.
+
+\paragraph{General form of the effective action.} Together, the identities fix
+\begin{equation}
+\Gk[u,\ub,p,\pb]=\int_x\left\{\ub_\alpha\left(\partial_tu_\alpha+\lambda\,u_\beta\partial_\beta u_\alpha+\frac{\partial_\alpha p}{\rho}\right)+\pb\,\partial_\alpha u_\alpha\right\}+\Gt[u,\ub].
+\label{eq:Gamma}
+\end{equation}
+The explicit terms and $\lambda$ are not renormalized. All the nontrivial physics is in $\Gt$, which must be invariant under both gauged transformations. This is the main constraint on any ansatz.
+
+% =====================================================================
+\section{Novel ansatz (this work)}
+\label{sec:ansatz}
+
+\paragraph{Starting point: leading order (LO).} In~\cite{Canet2016}, $\Gt$ is truncated at quadratic order in $\ub$:
+\begin{equation}
+\Gt[u,\ub]=\int_{t,\bx,\bx'}\Big\{\big(\nabla^2\ub_\alpha(t,\bx)\big)\,f^{\nu}_{\kappa,\alpha\beta}(\bx-\bx')\,u_\beta(t,\bx')
++\big(\nabla^2\ub_\alpha(t,\bx)\big)\,f^{D}_{\kappa,\alpha\beta}(\bx-\bx')\,\ub_\beta(t,\bx')\Big\}.
+\label{eq:LO}
+\end{equation}
+$f^\nu_\kappa$ is the running viscosity-type function and $f^D_\kappa$ the running noise-type function. Each has a transverse and a longitudinal part,
+\begin{equation}
+f^{X}_{\kappa,\alpha\beta}=\left(\delta_{\alpha\beta}-\frac{\partial_\alpha\partial_\beta}{\nabla^2}\right)f^{X}_{T,\kappa}+\frac{\partial_\alpha\partial_\beta}{\nabla^2}\,f^{X}_{L,\kappa},
+\qquad X\in\{\nu,D\}.
+\end{equation}
+At LO the non-bare frequency dependence is dropped.
+
+\paragraph{My ansatz.} I let $f^X_\kappa$ depend on the covariant material derivative $\Dt=\partial_t+u_i\nabla_i$ as well as on $-\nabla^2$:
+\begin{equation}
+f^{X}_{\kappa}\big(\Dt,-\nabla^2\big)=\sum_{m,n=0}^{\infty}a^{X}_{\kappa,mn}\,\big(\Dt\big)^{m}\big(-\nabla^2\big)^{n},\qquad X\in\{\nu,D\}.
+\label{eq:ansatz}
+\end{equation}
+In flat space $\Dt$ reduces to $D_t=\partial_t+u_i\partial_i$. Building $f^X_\kappa$ from $\Dt$, and not from $\partial_t$, keeps $\Gt$ invariant under~\eqref{eq:galilean}. The LO ansatz is the case $m=0$. Keeping $m\ge1$ brings in frequency dependence, so in Fourier space I write $f^X(p,\omega)$.
+
+% =====================================================================
+\section{Flow equations in the transverse and longitudinal sectors (this work)}
+\label{sec:flow}
+
+I derived the flow equations for the ansatz~\eqref{eq:ansatz}, separately in the transverse ($T$) and longitudinal ($L$) sectors. The $(1,1)$ equation gives the flow of $f^\nu_\kappa$ and the $(0,2)$ equation gives the flow of $f^D_\kappa$.
+
+\subsection{Preliminaries}
+
+\paragraph{Wetterich equation~\cite{Wetterich1993}.}
+\begin{equation}
+\dk\Gk=\frac12\,\Tr\int_q\dk\Rk(q)\,G_\kappa(q),\qquad G_\kappa\equiv\left[\Gamma^{(2)}_\kappa+\Rk\right]^{-1}.
+\label{eq:wetterich}
+\end{equation}
+
+\paragraph{Regularized propagators.}
+\begin{equation}
+\Guu_{\alpha\beta}(\omega,q)=P^{\perp}_{\alpha\beta}(q)\,\frac{1}{\Gamma^{(1,1)}_{\perp}(-\omega,q)+\Rk(q)},\qquad
+\GUU_{\alpha\beta}(\omega,q)=-P^{\perp}_{\alpha\beta}(q)\,\frac{\Gamma^{(0,2)}_{\perp}(\omega,q)-2\Nk(q)}{\big[\Gamma^{(1,1)}_{\perp}(\omega,q)+\Rk(q)\big]^2}.
+\end{equation}
+In the traces, $\bar G\equiv G(-\omega,q)$, $\bar G'\equiv G(-\omega_1-\omega_2,p+q)$ and $G'\equiv G(\omega_1+\omega_2,p+q)$, for both $\Guu$ and $\GUU$. Here $p$ is the external momentum and $q$ the loop momentum.
+
+\paragraph{T/L sectors.} $s\in\{T,L\}$ is a free label for the sector; it sets the outer projector $P^s_{ij}(p)$. $r$ is summed: $P^r_{ij}F_r\equiv P^\perp_{ij}F_T+P^\parallel_{ij}F_L$.
+
+\paragraph{Threshold functions.} The frequency dependence of~\eqref{eq:ansatz} enters through the threshold functions below. In every coefficient, $A^\nu_r$, $A^D_r$, $D^\nu_r$ and $D^D_r$ carry the summed label $r$ of the projector next to them.
+\begin{align}
+A^{\nu}(p,\omega_1,\omega_2)&=\frac{f^{\nu}(p,\omega_1+\omega_2)}{\omega_1+\omega_2}+\frac{f^{\nu}(p,\omega_1)}{\omega_1},
+\qquad
+A^{D}(p,\omega_1,\omega_2)=f^{D}(p,\omega_1)+f^{D}(p,\omega_2),\\
+D^{X}(p,\omega_1,\omega_2,\omega_3)&=\frac{f^{X}(p,\omega_1+\omega_2+\omega_3)}{(\omega_1+\omega_2+\omega_3)^2}+\frac{f^{X}(p,\omega_1+\omega_2)}{(\omega_1+\omega_2)^2}+\frac{f^{X}(p,\omega_1)}{\omega_1^2},\qquad X\in\{\nu,D\}.
+\end{align}
+
+\subsection{\texorpdfstring{The $(1,1)$ equation: flow of $f^\nu_\kappa$}{The (1,1) equation: flow of f-nu}}
+\label{sec:flow11}
+
+In this equation the coefficients of the four-point trace are written $c^{(4),s}_i$ and those of the three-point trace $c^{(3),s}_i$, so that the two sets are not confused.
+
+\paragraph{Structure of the traces.}
+\begin{align}
+\Tr\big[\Gamma^{(4)}\big]&=c^{(4),s}_1\,\dk\Rk(q)\big[\Guu(-\omega,q)\GUU(\omega,q)+\GUU(\omega,q)\Guu(\omega,q)\big]\nonumber\\
+&\quad+c^{(4),s}_2\,\dk\Rk(q)\big[\Guu(-\omega,q)^2+\Guu(\omega,q)^2\big]\nonumber\\
+&\quad-2c^{(4),s}_1\,\dk\Nk(q)\,\Guu(-\omega,q)\,\Guu(\omega,q),\label{eq:tr4_11}\\[4pt]
+\Tr\big[\Gamma^{(3)}\big]&=\dk\Rk\Big\{c^{(3),s}_1\,\bar G'^{u\ub}\big(\GUU\bar G^{u\ub}+\Guu\bar G^{uu}\big)+c^{(3),s}_4\,G'^{uu}\big(\Guu\big)^2\nonumber\\
+&\qquad+c^{(3),s}_2\Big[G'^{u\ub}\big(\Guu\big)^2+\bar G'^{u\ub}\big(\bar G^{u\ub}\big)^2\Big]+c^{(3),s}_3\,\bar G'^{u\ub}\big(\Guu\big)^2\Big\}\nonumber\\
+&\quad-2c^{(3),s}_1\,\dk\Nk(q)\,\Guu(-\omega,q)\,\Guu(\omega,q)\,\bar G'^{u\ub}.\label{eq:tr3_11}
+\end{align}
+
+\paragraph{Coefficients of the four-point trace.} The arrow means that the coefficient is the contraction on the right.
+\begin{align}
+c^{(4),s}_1\;\Rightarrow\;p^2\,P^s_{ij}(p)\,P^\perp_{bc}(q)\Big\{&\,p_c\,(p+q)_d\,P^r_{ij}(p)\,D^\nu_r(-q,\omega_1,\omega_2,-\omega_2)\nonumber\\
+&+p_d\,(p-q)_c\,P^r_{ij}(p)\,D^\nu_r(q,\omega_1,-\omega_2,\omega_2)\nonumber\\
+&+(-q)_i\,(p-q)_c\,P^r_{jd}(p)\,D^\nu_r(q,-\omega_2,\omega_1,\omega)\nonumber\\
+&+q_i\,(p+q)_d\,P^r_{cj}(p)\,D^\nu_r(-q,\omega_2,\omega_1,-\omega_2)\Big\}\,P^\perp_{db}(q),\label{eq:c41}\\[6pt]
+c^{(4),s}_2\;\Rightarrow\;P^s_{ij}(p)\,P^\perp_{bc}(q)\Big\{&\,(-q)_i\,(p-q)_c\,p^2\,P^r_{dj}(p)\,D^D_r(-q,\omega_2,\omega_1,-\omega_2)\nonumber\\
+&+(-p)_c\,(q-p)_i\,q^2\,P^r_{dj}(q)\,D^D_r(-p,\omega_1,\omega_2,-\omega_1)\Big\}\,P^\perp_{db}(q).\label{eq:c42}
+\end{align}
+
+\paragraph{Building blocks $b^s_1$, $b_2$ and $b^s_3$.} Here $\mathrm{i}$ is the imaginary unit.
+\begin{align}
+b^s_1&=P^s_{ij}(p)\,P^\perp_{bc}(q)\Big\{-\mathrm{i}\big[q_i\,\delta_{cd}+p_c\,\delta_{id}\big]\nonumber\\
+&\qquad-(p+q)^2\Big[-p_c\,P^r_{id}(p+q)\,A^\nu_r(p,\omega_1,\omega_2)-q_i\,P^r_{cd}(p+q)\,A^\nu_r(q,\omega_2,\omega_1)\Big]\Big\},\label{eq:b1}\\[6pt]
+b_2&=P^\perp_{de}(p+q)\Big\{-\mathrm{i}\big[(-q)_e\,\delta_{fj}+(p+q)_f\,\delta_{ej}\big]\nonumber\\
+&\qquad-p^2\Big[-(p+q)_f\,P^r_{ej}(p)\,A^\nu_r(p+q;\omega_1+\omega_2,-\omega_2)\nonumber\\
+&\qquad\qquad+q_e\,P^r_{fj}(p)\,A^\nu_r(q;-\omega_2,\omega_1+\omega_2)\Big]\Big\}\,P^\perp_{fb}(q),\label{eq:b2}\\[6pt]
+b^s_3&=P^s_{ij}(p)\,P^\perp_{bc}(p+q)\Big\{-\mathrm{i}\big[-(p+q)_i\,\delta_{cd}+p_d\,\delta_{ic}\big]\nonumber\\
+&\qquad-q^2\Big[-p_d\,P^r_{ic}(q)\,A^\nu_r\big(p,\omega_1,-(\omega_2+\omega_1)\big)+(p+q)_i\,P^r_{cd}(q)\,A^\nu_r\big(p+q,-(\omega_2+\omega_1),\omega_1\big)\Big]\Big\}.\label{eq:b3}
+\end{align}
+$b_2$ carries no label $s$. $b^s_3$ follows from $b^s_1$ by $q\to-(p+q)$ together with $c\leftrightarrow d$ (so $p+q\to-q$). It keeps the label $s$ because the outer projector $P^s_{ij}(p)$ is unchanged.
+
+\paragraph{Coefficients of the three-point trace.}
+\begin{align}
+c^{(3),s}_1&=b^s_1\,b_2,\qquad c^{(3),s}_4=b^s_3\,b_2,\label{eq:c31}\\[4pt]
+c^{(3),s}_2&=b^s_1\,P^\perp_{de}(p+q)\Big\{q_e\,p^2\,P^r_{jf}(p)\,A^D_r(q,\omega_1,-\omega_2)+p_e\,q^2\,P^r_{jf}(q)\,A^D_r(p,-\omega_1,\omega_2)\Big\}\,P^\perp_{fb}(q),\label{eq:c32}\\[4pt]
+c^{(3),s}_3&=b_2\,P^s_{ij}(p)\,P^\perp_{bc}(q)\Big\{-q_i\,(p+q)^2\,P^r_{cd}(p+q)\,A^D_r(q;\omega_2,\omega_1+\omega_2)\nonumber\\
+&\qquad+(p+q)_i\,q^2\,P^r_{cd}(q)\,A^D_r\big(p+q;-\omega_2,-(\omega_1+\omega_2)\big)\Big\}.\label{eq:c33}
+\end{align}
+
+\subsection{\texorpdfstring{The $(0,2)$ equation: flow of $f^D_\kappa$}{The (0,2) equation: flow of f-D}}
+\label{sec:flow02}
+
+In this equation the four-point coefficient is $a^s$ and the three-point coefficients are written $\tilde c^{\,s}_i$, to keep them apart from those of Section~\ref{sec:flow11}. Only $a^s_1$, $a^s_4$ and $a^s_6$ depend on $s$; $a_2$, $a_3$ and $a_5$ do not.
+
+\paragraph{Vertex factors $a_1,\dots,a_6$.}
+\begin{align}
+a^s_1&=\delta_{ab}\,P^\perp_{bc}(q)\,P^s_{ij}(p)\Big\{-\mathrm{i}\big[-p_c\,\delta_{di}+q_d\,\delta_{ci}\big]
+-p^2\Big[-q_d\,P^r_{ci}(p)\,A^\nu_r\big(q,\omega_2,-(\omega_1+\omega_2)\big)\nonumber\\
+&\qquad+p_c\,P^r_{di}(p)\,A^\nu_r\big(p+q,-(\omega_1+\omega_2),\omega_2\big)\Big]\Big\}\,P^\perp_{de}(p+q),\label{eq:a1}\\[6pt]
+a_2&=\Big\{-\mathrm{i}\big[(p+q)_f\,\delta_{ej}-q_e\,\delta_{fj}\big]-p^2\Big[-(p+q)_f\,P^r_{ej}(p)\,A^\nu_r(p+q,\omega_1+\omega_2,-\omega_2)\nonumber\\
+&\qquad+q_e\,P^r_{fj}(p)\,A^\nu_r(q,-\omega_2,\omega_1+\omega_2)\Big]\Big\}\,P^\perp_{fa}(q),\label{eq:a2}\\[6pt]
+a_3&=\Big\{q_e\,p^2\,P^r_{jf}(p)\,A^D_r(q,\omega_1,-\omega_2)+p_e\,q^2\,P^r_{jf}(q)\,A^D_r(p,-\omega_1,\omega_2)\Big\}\,P^\perp_{fa}(q),\label{eq:a3}\\[6pt]
+a^s_4&=\delta_{ab}\,P^\perp_{bc}(q)\,P^s_{ij}(p)\Big\{-p_d\,q^2\,P^r_{ic}(q)\,A^D_r(p,\omega_1,-\omega_2)\nonumber\\
+&\qquad+(-q)_d\,p^2\,P^r_{ic}(p)\,A^D_r(q,-\omega_1,\omega_2)\Big\}\,P^\perp_{de}(p+q),\label{eq:a4}\\[6pt]
+a_5&=\Big\{-(p+q)_f\,p^2\,P^r_{je}(p)\,A^D_r(p+q,\omega_1+\omega_2,\omega_1)\nonumber\\
+&\qquad+p_f\,(p+q)^2\,P^r_{je}(p+q)\,A^D_r\big(p,-\omega_1,-(\omega_1+\omega_2)\big)\Big\}\,P^\perp_{fa}(p+q),\label{eq:a5}\\[6pt]
+a^s_6&=\delta_{ab}\,P^\perp_{bc}(p+q)\,P^s_{ij}(p)\Big\{-p_c\,(p+q)^2\,P^r_{id}(p+q)\,A^D_r(p,\omega_1,\omega_1+\omega_2)\nonumber\\
+&\qquad+(p+q)_c\,p^2\,P^r_{id}(p)\,A^D_r\big(p+q,-(\omega_1+\omega_2),\omega_1\big)\Big\}\,P^\perp_{de}(q).\label{eq:a6}
+\end{align}
+$a_5$ follows from $a_3$, and $a^s_6$ from $a^s_4$, by $q\to-(p+q)$ (equivalently $-q\leftrightarrow p+q$), followed by $e\leftrightarrow f$ for $a_5$ and $c\leftrightarrow d$ for $a^s_6$. The frequencies are unchanged.
+
+\paragraph{Four-point trace.}
+\begin{align}
+\Tr\big[\Gamma^{(4)}\big]&=a^s\Big[\dk\Rk\big(\bar G^{u\ub}\GUU+\GUU\Guu\big)-2\,\dk\Nk\,\bar G^{u\ub}\Guu\Big],\label{eq:tr4_02}\\[6pt]
+a^s\;\Rightarrow\;P^s_{ij}(p)\,\delta_{ab}\,P^\perp_{bc}(q)\,p^2\Big\{&\,p_d\,(p-q)_c\,P^r_{ij}(p)\,D^D_r(p;\omega_2,-\omega_2,\omega_1)\nonumber\\
+&+p_c\,(p+q)_d\,P^r_{ij}(p)\,D^D_r(p;-\omega_2,\omega_2,\omega_1)\nonumber\\
+&+p_d\,(p+q)_c\,P^r_{ij}(p)\,D^D_r(p;\omega_2,-\omega_2,-\omega_1)\nonumber\\
+&+(-p)_c\,(q-p)_d\,P^r_{ij}(p)\,D^D_r(p;-\omega_2,\omega_2,-\omega_1)\Big\}\,P^\perp_{da}(q).\label{eq:as}
+\end{align}
+
+\paragraph{Three-point coefficients and trace.}
+\begin{equation}
+\tilde c^{\,s}_1=a^s_1\,a_2,\quad
+\tilde c^{\,s}_2=a^s_1\,a_3,\quad
+\tilde c^{\,s}_3=a^s_4\,a_2,\quad
+\tilde c^{\,s}_4=a^s_4\,a^s_4+a_3\,a^s_6,\quad
+\tilde c^{\,s}_5=a^s_1\,a_5,\quad
+\tilde c^{\,s}_6=a^s_6\,a_2 .
+\label{eq:ctilde}
+\end{equation}
+With $b\equiv\dk\Rk\,\bar G^{u\ub}\GUU+\dk\Rk\,\GUU\Guu-2\,\dk\Nk\,\bar G^{u\ub}\Guu$,
+\begin{align}
+\Tr\big[\Gamma^{(3)}\big]&=\tilde c^{\,s}_1\,b\,G'^{uu}+\tilde c^{\,s}_2\,\dk\Rk\,G'^{uu}\big(\bar G^{u\ub}\big)^2+\tilde c^{\,s}_5\,G'^{u\ub}\,b\nonumber\\
+&\quad+\tilde c^{\,s}_3\,\dk\Rk\big(\Guu\big)^2G'^{uu}+\tilde c^{\,s}_6\,\bar G'^{u\ub}\,b\nonumber\\
+&\quad+\tilde c^{\,s}_4\,\dk\Rk\Big[G'^{u\ub}\big(\Guu\big)^2+\bar G'^{u\ub}\big(\bar G^{u\ub}\big)^2\Big].\label{eq:tr3_02}
+\end{align}
+The trace is taken for each $s=T,L$ separately.
+
+\subsection{Vertex structure of the traces}
+
+Table~\ref{tab:vertex} lists the vertex function behind each coefficient. It is the same for $s=T$ and $s=L$; only the outer projection $P^s_{ij}(p)$ differs.
+
+\begin{table}[ht]
+\centering
+\caption{Vertex functions entering the traces.}
+\label{tab:vertex}
+\small
+\begin{tabular}{@{}cccl@{}}
+\toprule
+Equation & Trace & Coefficient & Vertex function \\
+\midrule
+$(1,1)$ & $\Tr\,\Gamma^{(4)}$ & $c^{(4),s}_1$ & $\Gamma^{(3,1)}(p,q,-q;-p)$ \\
+$(1,1)$ & $\Tr\,\Gamma^{(4)}$ & $c^{(4),s}_2$ & $\Gamma^{(2,2)}(p,q;-q,-p)$ \\
+$(1,1)$ & $\Tr\,\Gamma^{(3)}$ & $b^s_1$ & $\Gamma^{(2,1)}(p,q;-(p+q))$ \\
+$(1,1)$ & $\Tr\,\Gamma^{(3)}$ & $b_2$ & $\Gamma^{(2,1)}(p+q,-q;-p)$ \\
+$(1,1)$ & $\Tr\,\Gamma^{(3)}$ & $c^{(3),s}_2$ & $b^s_1\times\Gamma^{(1,2)}(p+q;-p,-q)$ \\
+$(1,1)$ & $\Tr\,\Gamma^{(3)}$ & $c^{(3),s}_3$ & $\Gamma^{(1,2)}(p,q,-(p+q))\times b_2$ \\
+\midrule
+$(0,2)$ & $\Tr\,\Gamma^{(4)}$ & $a^s$ & $\Gamma^{(2,2)}(q,-q;p,-p)$ \\
+$(0,2)$ & $\Tr\,\Gamma^{(3)}$ & $a^s_1$ & $\Gamma^{(2,1)}(q,-(p+q);p)$ \\
+$(0,2)$ & $\Tr\,\Gamma^{(3)}$ & $a_2$ & $\Gamma^{(2,1)}(p+q,-q;-p)$ \\
+$(0,2)$ & $\Tr\,\Gamma^{(3)}$ & $a_3$ & $\Gamma^{(1,2)}(p+q;-p,-q)$ \\
+$(0,2)$ & $\Tr\,\Gamma^{(3)}$ & $a^s_4$ & $\Gamma^{(1,2)}(-(p+q);p,q)$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Inserting these traces into~\eqref{eq:wetterich} gives closed flow equations for $f^\nu_{T,\kappa}$, $f^\nu_{L,\kappa}$, $f^D_{T,\kappa}$ and $f^D_{L,\kappa}$.
+
+% =====================================================================
+\section{Preliminary numerical results}
+\label{sec:numerics}
+
+I wrote a numerical code that integrates these flow equations on a momentum--frequency grid. The run in Fig.~\ref{fig:results} uses $N_p=32$ momentum points, $N_\omega=32$ frequency points and $N_k=32$ RG scales. (Here $N_k$ counts the steps in $\kappa$; it is not the forcing covariance $\Nk$.) The figure shows the last five RG scales, from $\kappa=0.0736$ to $\kappa=0.05$. $\lh$ and $\ph$ are the dimensionless distance and momentum.
+
+\begin{figure}[ht]
+\centering
+\begin{subfigure}[t]{0.49\textwidth}
+  \centering
+  \includegraphics[width=\linewidth]{figures/structure_function_S2.png}
+  \caption{$|S_2(\lh)|$ with the K41 slope $\lh^{2/3}$ (dashed).}
+  \label{fig:S2}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.49\textwidth}
+  \centering
+  \includegraphics[width=\linewidth]{figures/energy_spectrum.png}
+  \caption{$|\kappa^{5/3}E^{(3)}(\ph)|$ with the slope $\ph^{-5/3}$ (dashed).}
+  \label{fig:E}
+\end{subfigure}
+\caption{Solver output on the $N_p=N_\omega=N_k=32$ grid for the last five RG scales $\kappa$.}
+\label{fig:results}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Structure function} (Fig.~\ref{fig:S2}). $S_2$ grows at small $\lh$ and saturates near $\lh\approx0.1$--$0.2$. There is no $\lh^{2/3}$ range. The plateau height changes by about five decades between $\kappa=0.0736$ and $\kappa=0.05$, so the flow has not reached a fixed point.
+  \item \textbf{Energy spectrum} (Fig.~\ref{fig:E}). The curves agree for $\ph<20$, peak near $\ph\approx1.6$ and are roughly flat for $5\lesssim\ph\lesssim15$. For $\ph>20$, near the grid cut-off, they oscillate strongly, and the oscillations grow as $\kappa$ decreases. No $\ph^{-5/3}$ range is visible.
+\end{itemize}
+
+The oscillations near the cut-off and the missing fixed point point to under-resolution. The momentum grid is likely too coarse at large $\ph$. The frequency grid may also be too coarse for the $1/\omega$ and $1/\omega^2$ factors in the threshold functions. These runs test the solver; they do not yet measure exponents.
+
+% =====================================================================
+\section{Current status and next steps}
+
+The ansatz and the flow equations in both sectors are complete, and the numerical code runs. I am now doing grid-convergence tests to recover the actual scaling. The plan is:
+\begin{enumerate}
+  \item Refine the grid ($N_p,N_\omega=32,64,128$) and check that $S_2(\lh)$ and $E(\ph)$ converge.
+  \item Check that $f^\nu_\kappa$ and $f^D_\kappa$ reach a fixed point in rescaled variables as $\kappa\to0$.
+  \item Extract $\zeta_2$ and the spectral exponent, and compare with K41 and with~\cite{Canet2016}.
+  \item Extend to $S_n$ for $n=4,6$ using the $n$-point closure of~\cite{Tarpin2018}, and test the exponent relations that follow from the Ward identities.
+  \item Compare with DNS data~\cite{Canet2017}.
+\end{enumerate}
+
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+\end{document}
