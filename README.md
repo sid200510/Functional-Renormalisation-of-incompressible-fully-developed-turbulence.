@@ -2,8 +2,6 @@
 
 Ongoing research on the scaling of structure functions in homogeneous and isotropic turbulence, using the nonperturbative (functional) renormalization group (NPRG/FRG).
 
-**Author:** Sai Siddhartha Bajrang Kancharlapalli, Dual Degree (B.Tech + M.Tech), Aerospace Engineering, IIT Madras
-
 📄 **Write-up:** [`docs/FRG_writeup.pdf`](docs/FRG_writeup.pdf) (LaTeX source in [`docs/latex/`](docs/latex/))
 📝 **Derivation notes:** [`frg_ns_equations.pdf`](frg_ns_equations.pdf)
 💻 **Code:** [`src/frg_solver.py`](src/frg_solver.py)
