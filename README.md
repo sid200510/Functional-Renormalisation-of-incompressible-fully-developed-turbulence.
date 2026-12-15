@@ -5,11 +5,13 @@ Ongoing research on the scaling of structure functions in homogeneous and isotro
 **Author:** Sai Siddhartha Bajrang Kancharlapalli, Dual Degree (B.Tech + M.Tech), Aerospace Engineering, IIT Madras
 
 📄 **Write-up:** [`docs/FRG_writeup.pdf`](docs/FRG_writeup.pdf) (LaTeX source in [`docs/latex/`](docs/latex/))
+📝 **Derivation notes:** [`frg_ns_equations.pdf`](frg_ns_equations.pdf)
 💻 **Code:** [`src/frg_solver.py`](src/frg_solver.py)
 
 ```
 ├── README.md
 ├── requirements.txt
+├── frg_ns_equations.pdf     # detailed derivation notes
 ├── src/
 │   └── frg_solver.py        # MPI solver for the flow equations
 └── docs/
