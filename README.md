@@ -24,9 +24,9 @@ Ongoing research on the scaling of structure functions in homogeneous and isotro
 
 In fully developed turbulence the longitudinal structure functions scale as
 
-$$
-S_n(\ell) = \left\langle \left\{ \left[ \mathbf{u}(\mathbf{x}+\boldsymbol{\ell}) - \mathbf{u}(\mathbf{x}) \right] \cdot \frac{\boldsymbol{\ell}}{\ell} \right\}^{n} \right\rangle \sim \ell^{\zeta_n}.
-$$
+```math
+S_n(\ell) = \left\langle \left\lbrace \left[ \mathbf{u}(\mathbf{x}+\boldsymbol{\ell}) - \mathbf{u}(\mathbf{x}) \right] \cdot \frac{\boldsymbol{\ell}}{\ell} \right\rbrace^{n} \right\rangle \sim \ell^{\zeta_n}.
+```
 
 Kolmogorov (K41) predicts $\zeta_n = n/3$ and $E(p) \sim p^{-5/3}$. Experiments show that $\zeta_n$ deviates from $n/3$ at higher $n$.
 
@@ -40,13 +40,13 @@ The work builds on the FRG approach of Canet, Delamotte, Wschebor and co-workers
 
 1. **A novel ansatz.** The running viscosity-type and noise-type functions depend on the covariant material derivative $\tilde{D}_t = \partial_t + u_i \nabla_i$ as well as on $-\nabla^2$:
 
-$$
-f^{X}_{\kappa}\left(\tilde{D}_t, -\nabla^2\right) = \sum_{m,n} a^{X}_{\kappa,mn} \left(\tilde{D}_t\right)^{m} \left(-\nabla^2\right)^{n}, \qquad X \in \{\nu, D\}.
-$$
+```math
+f^{X}_{\kappa}\left(\tilde{D}_t, -\nabla^2\right) = \sum_{m,n} a^{X}_{\kappa,mn} \left(\tilde{D}_t\right)^{m} \left(-\nabla^2\right)^{n}, \qquad X \in \lbrace \nu, D \rbrace.
+```
 
    This keeps Galilean invariance and brings in frequency dependence beyond the leading-order truncation.
 
-2. **Flow equations in the transverse and longitudinal sectors.** I derived the flow of $f^\nu_\kappa$ (the $(1,1)$ equation) and of $f^D_\kappa$ (the $(0,2)$ equation), separately for $s \in \{T, L\}$. This includes all the trace coefficients, building blocks and vertex factors. The full equations are in Section 5 of the write-up.
+2. **Flow equations in the transverse and longitudinal sectors.** I derived the flow of $f^\nu_\kappa$ (the $(1,1)$ equation) and of $f^D_\kappa$ (the $(0,2)$ equation), separately for $s \in \lbrace T, L \rbrace$. This includes all the trace coefficients, building blocks and vertex factors. The full equations are in Section 5 of the write-up.
 
 3. **Numerical code.** I wrote a solver that integrates these flow equations on a momentum–frequency grid.
 
