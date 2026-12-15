@@ -1,0 +1,421 @@
+\documentclass[11pt,a4paper]{article}
+
+% ------------------------------------------------------------------
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools,bm}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,cd}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{microtype}
+\usepackage{float}
+\usepackage[section]{placeins}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\usepackage[capitalise,nameinlink]{cleveref}
+
+\graphicspath{{figures/}}
+\setlength{\emergencystretch}{2em}
+
+\definecolor{encblue}{HTML}{DCE8F7}
+\definecolor{decred}{HTML}{F8D7D7}
+\definecolor{latgreen}{HTML}{DDEFD9}
+\definecolor{softgray}{HTML}{F2F2F2}
+
+\newcommand{\Lik}{\mathcal{L}}
+\newcommand{\DB}{D_{\mathrm{B}}}
+\newcommand{\C}{\mathcal{C}}
+\newcommand{\Sset}{\mathcal{S}}
+\newcommand{\Uset}{\mathcal{U}}
+\newcommand{\R}{\mathcal{R}}
+\newcommand{\N}{\mathcal{N}}
+\newcommand{\relu}{\operatorname{ReLU}}
+\newcommand{\softplus}{\operatorname{softplus}}
+\newcommand{\argmin}{\operatorname*{arg\,min}}
+\newcommand{\KL}{D_{\mathrm{KL}}}
+
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+
+\title{\textbf{A Variational-Autoencoder Renormalisation Group for Complex Networks}}
+\author{K.~Siddharth\\ \small Department of Aerospace Engineering, Indian Institute of Technology Madras}
+\date{\small Research note (work in progress) --- \today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Existing renormalisation group (RG) schemes for complex networks group nodes by a graph-based or geometric proximity measure. None of these measures accounts for the mechanism that generated the network. We use a graph variational autoencoder (VAE) whose decoder learns this mechanism. Nodes are coarse-grained in the latent space according to the overlap of their Gaussian embeddings. Each supernode is assigned its own effective-interaction network, trained so that the log-likelihood of the graph is invariant across the RG step. For a natural visibility graph of 1000 nodes, the block structure and its reconstruction are consistent up to four RG iterations. Over these iterations the log-likelihood changes by 0.5--1.9\% per step, and the slope of the degree-distribution tail stays near $-2.5$. Reconstruction degrades at coarser levels, and the transformation is not a semigroup because both the metric and the optimisation are nonlinear. As a remedy we propose renormalising couplings as $w'_{IJ}=f^{-1}\!\left(\sum f(w_{ij})\right)$ with a learned invertible $f$. This rule is a semigroup by construction and contains the weighted geometric RG as a special case.
+\end{abstract}
+
+\tableofcontents
+
+% ==================================================================
+\section{Introduction}
+% ==================================================================
+
+Real-space RG integrates out short-scale degrees of freedom by blocking neighbouring spins and tracking how the couplings change~\cite{Kadanoff1966,Wilson1971}. Networks have no lattice, are small-world and are heterogeneous. Any network RG must therefore specify which nodes form a supernode and what interaction the supernode carries. Gabrielli \emph{et al.}\ review the field in Ref.~\cite{Gabrielli2025}.
+
+Song \emph{et al.}~\cite{Song2005} group nodes by shortest-path distance: boxes of diameter $\ell_B$ become supernodes, and the box-number scaling reveals fractality. The random RG (RRG)~\cite{Tian2024RRG} groups nodes by the similarity of their neighbourhoods, estimated with random projections, and scales to millions of units. The Laplacian RG (LRG)~\cite{Villegas2023LRG,Caldarelli2024LRGintro} uses diffusion on the graph, integrates out fast Laplacian modes, and thereby preserves the eigen-spectrum signatures of the network. The geometric RG (GRG)~\cite{GarciaPerez2018GRG} embeds the network in the $\mathbb{S}^1$ similarity space~\cite{Serrano2008S1} and merges consecutive nodes on the circle. Because the $\mathbb{S}^1$ model is renormalisable, the GRG is consistent across scales; it has been extended to weighted networks~\cite{Zheng2024WGR}. A further family imposes a fictitious dynamics on the network, such as a random walk~\cite{Gfeller2007} or diffusion~\cite{Villegas2023LRG}, and coarse-grains so as to preserve its slow modes.
+
+In all of these schemes the grouping criterion is a property of the graph, of an assumed geometry, or of an auxiliary dynamics. It is never a property of the physics of the mechanism that generated the network. Supernode interactions are likewise fixed by a rule (union, sum or maximum) rather than by a consistency condition. We address both points with a graph VAE~\cite{Kingma2014VAE,Kipf2016VGAE}, whose decoder is a learned proxy for the generative mechanism. Coarse-graining is performed in the latent space, where each node is a Gaussian. Each supernode receives a learned effective interaction determined by the RG condition
+\begin{equation}
+  \frac{\partial}{\partial \ell}\,\ln P\!\left(G^{(\ell)} \,\middle|\, Z^{(\ell)}\right) = 0 ,
+  \label{eq:rg_condition}
+\end{equation}
+so that the log-likelihood plays the role of the free energy preserved under coarse-graining.
+
+% ==================================================================
+\section{Methodology}
+\label{sec:method}
+% ==================================================================
+
+\Cref{fig:pipeline} summarises one RG step.
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=3pt, minimum height=1.45cm, text width=3.05cm, align=center, font=\footnotesize, execute at begin node={\hyphenpenalty=10000\exhyphenpenalty=10000}, fill=softgray, line width=0.5pt},
+  enc/.style={box, fill=encblue}, dec/.style={box, fill=decred}, lat/.style={box, fill=latgreen},
+  arr/.style={-{Stealth[length=2.2mm]}, line width=0.7pt}]
+  \node[enc] (vae)   at (0,0)      {\textbf{Graph VAE}\\ $q_\phi(\bm z\,|\,G)$, $p_\theta(G\,|\,\bm z)$\\ trained once, at $\ell=0$};
+  \node[lat] (prox)  at (3.95,0)   {\textbf{(i) Proximity}\\ Bhattacharyya distance $\DB(i,j)$ between latent Gaussians};
+  \node[lat] (clus)  at (7.9,0)    {\textbf{(ii) Grouping}\\ connected components of $\tilde D_{ij}\le\varepsilon_\ell$};
+  \node[lat] (emb)   at (11.85,0)  {\textbf{(iv) Supernode embedding}\\ $\bm z_S^\ast$ minimises\\ $\sum_{i\in\C(S)}\DB(\bm z_S,\bm z_i)$};
+  \node[box] (coarse) at (11.85,-3.0) {\textbf{(iii) Coarse graph}\\ $A^{(\ell)}_{IJ}=1$ if any pair of children is linked};
+  \node[dec] (eff)   at (7.9,-3.0)  {\textbf{(v) Effective interactions}\\ one network $f^{(\ell)}_S$ per new supernode, trained so that $\Delta\ln P(G|Z)=0$};
+  \node[box, fill=white, dashed] (lib) at (3.95,-3.0) {\textbf{Library} $\mathfrak{F}$\\ frozen $f^{(0)}$ and all $f^{(\ell)}_S$, with children and level};
+  \draw[arr] (vae) -- (prox); \draw[arr] (prox) -- (clus); \draw[arr] (clus) -- (emb);
+  \draw[arr] (emb) -- (coarse); \draw[arr] (coarse) -- (eff); \draw[arr] (eff) -- (lib);
+  \draw[arr, dashed] (lib) -- node[left, font=\footnotesize, align=right]{iterate\\ $\ell\to\ell+1$} (prox);
+\end{tikzpicture}
+\caption{One RG step. Blue: generative model. Green: latent-space operations. Red: learned effective interactions under \eqref{eq:rg_condition}. The library $\mathfrak{F}$ stores every interaction network, so that $P^{(\ell)}$ can be evaluated at any level.}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{Graph VAE}
+
+Each node carries 16 standardised structural features $\bm x_i$ (centralities, clustering, core number and similar). The encoder aggregates them over $K=4$ hops,
+\begin{equation}
+  \bm h_i^{(0)} = W_0^{\!\top}\bm x_i, \qquad
+  \bm h_i^{(k)} = \big(W_k^{\!\top}\bm x_i\big)\odot \frac{1}{|\N(i)|}\sum_{j\in\N(i)} A^{\!\top}\bm h_j^{(k-1)},
+\end{equation}
+and maps the concatenated representation $\bm r_i$ to a diagonal Gaussian in a $d=12$ dimensional latent space,
+\begin{equation}
+  q_\phi(\bm z_i\,|\,G) = \N\!\big(\bm\mu_i,\ \mathrm{diag}\,\bm\sigma_i^2\big),\qquad
+  \bm\mu_i=\mathrm{MLP}_\mu(\bm r_i),\quad \bm\sigma_i=\softplus\big(\mathrm{MLP}_\sigma(\bm r_i)\big).
+\end{equation}
+The decoder returns a symmetric, non-negative coupling and the corresponding edge probability,
+\begin{equation}
+  \theta_{uv} = \softplus\!\Big(\mathrm{MLP}\big[\,\mathrm{MLP}_{\mu}(\bm z_u+\bm z_v)\,\|\,\mathrm{MLP}_{\sigma}(\bm\sigma_u+\bm\sigma_v)\,\big]\Big),
+  \qquad p_{uv} = 2\,\mathrm{sigmoid}(-\theta_{uv}).
+  \label{eq:decoder}
+\end{equation}
+Edges are treated as independent Bernoulli variables. The model is trained by minimising
+\begin{gather}
+  \mathcal{J}_{\mathrm{VAE}} = \beta(t)\sum_i \KL\big(q_\phi(\bm z_i|G)\,\|\,\N(\bm 0,\mathbb{I})\big) - \Lik(G\,|\,Z),\\
+  \Lik(G\,|\,Z) = \sum_{u<v}\Big[A_{uv}\ln p_{uv} + (1-A_{uv})\ln(1-p_{uv})\Big],
+  \label{eq:loglik}
+\end{gather}
+with $\beta(t)=\min(1,t/4\times10^4)$. The KL term keeps the latent space continuous, so that nearby latent states decode to similar connection patterns (\cref{fig:vae}).
+
+\begin{figure}[!htbp]
+\centering
+\begin{subfigure}[c]{0.55\linewidth}\centering
+  \includegraphics[width=\linewidth]{vae_architecture.png}\caption{Architecture.}
+\end{subfigure}\hfill
+\begin{subfigure}[c]{0.40\linewidth}\centering
+  \includegraphics[width=\linewidth]{latent_manifold.png}\caption{Nodes as Gaussians in the latent space.}
+\end{subfigure}
+\caption{Graph VAE. The decoder acts as a proxy for the generative mechanism. Strongly overlapping Gaussians are candidate block spins.}
+\label{fig:vae}
+\end{figure}
+
+\subsection{Renormalisation step}
+
+\paragraph{Proximity and grouping.} The similarity of two nodes is the Bhattacharyya distance~\cite{Bhattacharyya1943} between their latent Gaussians (\cref{fig:coarse}a),
+\begin{equation}
+  \DB(i,j) = \sum_{d}\left[\frac14\ln\!\frac14\!\left(\frac{\sigma_{id}^2}{\sigma_{jd}^2}+\frac{\sigma_{jd}^2}{\sigma_{id}^2}+2\right) + \frac14\frac{(\mu_{id}-\mu_{jd})^2}{\sigma_{id}^2+\sigma_{jd}^2}\right].
+  \label{eq:bd_diag}
+\end{equation}
+Distances are normalised by their mean, $\tilde D=\DB/\langle\DB\rangle$, and the threshold $\varepsilon_\ell$ is set by rank so that it admits roughly the $n_c/2$ closest pairs ($n_c=250$). The connected components of $\{\tilde D_{ij}\le\varepsilon_\ell\}$ with more than one member become the new supernodes $S\in\Sset_\ell$; the remaining nodes $\Uset_\ell$ are carried over unchanged. Two nodes at level $\ell$ are linked if any pair of their children was linked, $A^{(\ell)}_{IJ}=\max_{i\in\C(I),\,j\in\C(J)}A^{(\ell-1)}_{ij}$ (\cref{fig:coarse}b).
+
+\paragraph{Supernode embedding.} Each supernode is embedded as the Gaussian closest to its children (\cref{fig:coarse}c),
+\begin{equation}
+  (\bm\mu_S,\bm\sigma_S) = \argmin\ \sum_{i\in\C(S)} \DB\big(\N(\bm\mu_S,\bm\sigma_S^2),\ \N(\bm\mu_i,\bm\sigma_i^2)\big),
+  \label{eq:super_embed}
+\end{equation}
+which is solved with Adam. The width $\bm\sigma_S$ sets a local coarse-graining scale and so accommodates the heterogeneity of the network.
+
+\begin{figure}[!htbp]
+\centering
+\begin{subfigure}[b]{0.45\linewidth}\centering
+  \includegraphics[width=\linewidth]{bhattacharyya.png}\caption{Bhattacharyya overlap.}
+\end{subfigure}\hfill
+\begin{subfigure}[b]{0.50\linewidth}\centering
+  \includegraphics[width=\linewidth]{supernode_edges.png}\caption{Grouping and edge assignment.}
+\end{subfigure}\\[0.6em]
+\begin{subfigure}[b]{0.58\linewidth}\centering
+  \includegraphics[width=\linewidth]{hierarchical_embedding.png}\caption{Hierarchical embedding.}
+\end{subfigure}
+\caption{Latent-space coarse-graining.}
+\label{fig:coarse}
+\end{figure}
+
+\paragraph{Effective interactions.} A single decoder cannot describe both microscopic nodes and supernodes. Each new supernode $S$ is therefore given its own network $f^{(\ell)}_S$, with the decoder's architecture. The renormalised couplings are
+\begin{equation}
+  \theta^{(\ell)}_{Sk} = f^{(\ell)}_S(\bm z_S,\bm z_k)\ \ (k\in\Uset_\ell),\qquad
+  \theta^{(\ell)}_{ST} = \tfrac12\big[f^{(\ell)}_S+f^{(\ell)}_T\big]\ \ (S,T\in\Sset_\ell),
+  \label{eq:eff_couplings}
+\end{equation}
+while pairs of unchanged nodes keep their probabilities, $p^{(\ell)}_{kk'}=p^{(\ell-1)}_{kk'}$. All $f^{(\ell)}_S$ are trained jointly on
+\begin{equation}
+  \mathcal{J}_{\mathrm{RG}} = 100\,\frac{\big|\Lik^{(\ell-1)}_\partial-\Lik^{(\ell)}_\partial\big|}{\big|\Lik^{(\ell-1)}_\partial\big|}
+  + 100\,\frac{\big|E^{(\ell-1)}_\partial-E^{(\ell)}_\partial\big|}{\big|E^{(\ell-1)}\big|}.
+  \label{eq:rg_loss}
+\end{equation}
+Here $\Lik_\partial$ is the log-likelihood restricted to pairs that involve a supernode; at level $\ell-1$ these are all pairs of its children with the rest of the graph. The quantity $E_\partial$ is the corresponding margin error,
+\begin{equation}
+  E_\epsilon(a,p)=a\,\relu\!\big(\tfrac12+\epsilon-p\big)+(1-a)\,\relu\!\big(p-\tfrac12+\epsilon\big),\qquad \epsilon=0.4,
+\end{equation}
+which prevents the likelihood from being matched by uninformative probabilities near $\tfrac12$. Training uses Adam for at most 6000 epochs, with early stopping once the two terms fall below $0.01\%$ and $0.1\%$.
+
+\begin{remark}
+Pairs inside a supernode have no counterpart at level $\ell$. As in a Kadanoff step, they are integrated out and do not enter the constraint.
+\end{remark}
+
+The trained networks are frozen and stored in a library $\mathfrak{F}$, together with the children and the creation level of each supernode. The library therefore encodes the full hierarchy of effective interactions. The complete procedure is given in \cref{alg:rg,alg:eff}.
+
+\begin{algorithm}[!htbp]
+\caption{VAE renormalisation group}
+\label{alg:rg}
+\begin{algorithmic}[1]
+\Require graph $G^{(0)}=(V,A^{(0)})$, features $X$, VAE epochs $T$, RG steps $L$, pair budget $n_c$
+\Ensure graphs $\{A^{(\ell)}\}$, probabilities $\{P^{(\ell)}\}$, embeddings $\{(\bm\mu,\bm\sigma)^{(\ell)}\}$, library $\mathfrak{F}$
+\Statex \textit{Stage 1: learn the generative model}
+\For{$t=1,\dots,T$}
+  \State $(\bm\mu_i,\bm\sigma_i)\gets q_\phi(X,A^{(0)})$;\quad $\bm z_i\gets\bm\mu_i+\bm\sigma_i\odot\bm\epsilon_i$,\ \ $\bm\epsilon_i\sim\N(\bm 0,\mathbb{I})$
+  \State $p_{uv}\gets 2\,\mathrm{sigmoid}\big(-f^{(0)}(\bm z_u,\bm z_v,\bm\sigma_u,\bm\sigma_v)\big)$ for all pairs \Comment{\eqref{eq:decoder}}
+  \State update $(\phi,f^{(0)})$ with Adam on $\mathcal{J}_{\mathrm{VAE}}$ \Comment{\eqref{eq:loglik}}
+\EndFor
+\State $(\bm\mu,\bm\sigma)^{(0)}\gets q_\phi(X,A^{(0)})$;\quad $P^{(0)}_{uv}\gets 2\,\mathrm{sigmoid}\big(-f^{(0)}(\bm\mu_u,\bm\mu_v,\bm\sigma_u,\bm\sigma_v)\big)$
+\State $\mathfrak{F}\gets\{f^{(0)}\}$;\quad each node $i$ records children $\C(i)=\{i\}$ and level $0$
+\Statex \textit{Stage 2: renormalisation flow}
+\For{$\ell=1,\dots,L$}
+  \State $D_{ij}\gets\DB(i,j)$ for all pairs of level $\ell-1$;\quad $\tilde D\gets D/\langle D\rangle$ \Comment{\eqref{eq:bd_diag}}
+  \State $\varepsilon_\ell\gets$ $(N_{\ell-1}+n_c)$-th smallest entry of $\tilde D$ \Comment{diagonal zeros included}
+  \State $H\gets$ graph on level-$(\ell-1)$ nodes with edges $\{(i,j): i\neq j,\ \tilde D_{ij}\le\varepsilon_\ell\}$
+  \State $\{\C_1,\dots,\C_m\}\gets$ connected components of $H$
+  \State $\Sset_\ell\gets\{\C_a:|\C_a|>1\}$;\quad $\Uset_\ell\gets\{\C_a:|\C_a|=1\}$
+  \For{each $S\in\Sset_\ell$} \Comment{supernode embedding \eqref{eq:super_embed}}
+    \State $\bm\mu_S\gets\langle\bm\mu_i\rangle_{i\in\C(S)}$;\quad $\bm\sigma_S\gets\max_{i\in\C(S)}\big(|\bm\mu_i-\bm\mu_S|+\bm\sigma_i\big)$
+    \State minimise $\sum_{i\in\C(S)}\DB\big((\bm\mu_S,\bm\sigma_S),(\bm\mu_i,\bm\sigma_i)\big)$ over $(\bm\mu_S,\ln\bm\sigma_S)$ with Adam
+    \State record children $\C(S)$ and creation level $\ell$
+  \EndFor
+  \State $A^{(\ell)}_{IJ}\gets\max_{i\in\C(I),\,j\in\C(J)}A^{(\ell-1)}_{ij}$ for all level-$\ell$ nodes $I\neq J$
+  \State $\{f^{(\ell)}_S\}_{S\in\Sset_\ell}\gets$ \Call{EffectiveInteractions}{$A^{(\ell-1)},P^{(\ell-1)},A^{(\ell)},\Sset_\ell,\Uset_\ell$}
+  \State freeze $\{f^{(\ell)}_S\}$;\quad $\mathfrak{F}\gets\mathfrak{F}\cup\{f^{(\ell)}_S\}$
+  \State assemble $P^{(\ell)}$: \ $P_{kk'}\gets P^{(\ell-1)}_{kk'}$\,($k,k'\in\Uset_\ell$);\ \ $P_{Sk},P_{ST}$ from \eqref{eq:eff_couplings}
+\EndFor
+\State \Return $\{A^{(\ell)},P^{(\ell)},(\bm\mu,\bm\sigma)^{(\ell)}\}_{\ell=0}^{L}$, $\mathfrak{F}$
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[!htbp]
+\caption{Effective interactions at level $\ell$}
+\label{alg:eff}
+\begin{algorithmic}[1]
+\Function{EffectiveInteractions}{$A^{(\ell-1)},P^{(\ell-1)},A^{(\ell)},\Sset_\ell,\Uset_\ell$}
+  \State $\lambda(a,p)\gets a\ln p+(1-a)\ln(1-p)$;\quad $E_\epsilon(a,p)$ as defined above, $\epsilon=0.4$
+  \Statex \textit{Reference values at level $\ell-1$ (fixed)}
+  \State $\Lik^{(\ell-1)}_\partial\gets\sum_{S}\sum_{i\in\C(S)}\sum_{k\in\Uset_\ell}\lambda(A_{ik},P_{ik})+\sum_{S<T}\sum_{i\in\C(S)}\sum_{j\in\C(T)}\lambda(A_{ij},P_{ij})$
+  \State $E^{(\ell-1)}_\partial\gets$ same sums with $\lambda\to E_\epsilon$;\quad $E^{(\ell-1)}\gets\sum_{u<v}E_\epsilon\big(A^{(\ell-1)}_{uv},P^{(\ell-1)}_{uv}\big)$
+  \Statex \textit{Training}
+  \State initialise one network $f^{(\ell)}_S$ per $S\in\Sset_\ell$ (decoder architecture)
+  \For{epoch $=1,\dots,6000$}
+    \State $\theta_{Sk}\gets f^{(\ell)}_S(\bm z_S,\bm z_k)$ for $S\in\Sset_\ell$, $k\in\Uset_\ell$
+    \State $\theta_{ST}\gets\tfrac12\big[f^{(\ell)}_S(\bm z_S,\bm z_T)+f^{(\ell)}_T(\bm z_S,\bm z_T)\big]$ for $S<T$
+    \State $p\gets 2\,\mathrm{sigmoid}(-\theta)$
+    \State $\Lik^{(\ell)}_\partial\gets\sum_{S,k}\lambda(A^{(\ell)}_{Sk},p_{Sk})+\sum_{S<T}\lambda(A^{(\ell)}_{ST},p_{ST})$;\quad $E^{(\ell)}_\partial\gets$ same with $E_\epsilon$
+    \State $\delta_\Lik\gets100\,|\Lik^{(\ell-1)}_\partial-\Lik^{(\ell)}_\partial|/|\Lik^{(\ell-1)}_\partial|$;\quad $\delta_E\gets100\,|E^{(\ell-1)}_\partial-E^{(\ell)}_\partial|/|E^{(\ell-1)}|$
+    \State \textbf{if} $\delta_\Lik<0.01$ \textbf{and} $\delta_E<0.1$ \textbf{then break} \Comment{early stopping}
+    \State update all $f^{(\ell)}_S$ jointly with Adam on $\mathcal{J}_{\mathrm{RG}}=\delta_\Lik+\delta_E$ \Comment{\eqref{eq:rg_loss}}
+  \EndFor
+  \State \Return $\{f^{(\ell)}_S\}_{S\in\Sset_\ell}$
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+% ==================================================================
+\section{Preliminary results}
+\label{sec:results}
+% ==================================================================
+
+We apply the scheme to the natural visibility graph~\cite{Lacasa2008} of 1000 samples of a measured pressure time series (13\,482 edges). \Cref{tab:levels} summarises the first four RG steps.
+
+\begin{table}[!htbp]
+\centering\small
+\caption{RG flow up to level 4. $|\Sset_\ell|$: number of new supernodes; $\mathcal{J}_{\mathrm{RG}}$: final value of \eqref{eq:rg_loss}; $\Delta\Lik_\ell$: change in log-likelihood relative to the previous level.}
+\label{tab:levels}
+\begin{tabular}{rrrrrrr}
+\toprule
+$\ell$ & Nodes & Edges & $|\Sset_\ell|$ & $\mathcal{J}_{\mathrm{RG}}$ & Epochs & $\Delta\Lik_\ell$ (\%) \\
+\midrule
+0 & 1000 & 13482 & --- & --- & --- & --- \\
+1 &  967 & 12203 & 18 & 0.037 & 147 & 0.49 \\
+2 &  886 & 10910 & 40 & 0.019 & 276 & 1.91 \\
+3 &  779 &  9115 & 62 & 0.042 & 210 & 0.86 \\
+4 &  659 &  7431 & 68 & 0.078 & 187 & 1.34 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Coarse-grained graph and reconstruction}
+
+\Cref{fig:levels04} shows the coarse-grained adjacency, the edge-probability matrix assembled from the library, and the reconstruction for levels 0--4. The block structure is reproduced in $P^{(\ell)}$ and in the reconstruction at every level, so the scheme is consistent across scales up to four RG iterations. The earlier version, which used a shared decoder, was consistent only up to the third iteration. A few stripes, corresponding to supernodes that are linked to almost every other node, appear from $\ell=2$.
+
+\begin{figure}[p]
+\centering
+\includegraphics[height=0.8\textheight]{rg_levels_0_4.png}
+\caption{Levels $\ell=0$ (top) to $4$ (bottom). Left: coarse-grained adjacency $A^{(\ell)}$. Centre: edge probabilities $P^{(\ell)}$. Right: graph reconstructed from $P^{(\ell)}$ with the same number of edges.}
+\label{fig:levels04}
+\end{figure}
+
+\subsection{Log-likelihood}
+
+The log-likelihood changes by $0.49\%$, $1.91\%$, $0.86\%$ and $1.34\%$ per step (\cref{fig:loglik}). The inter-block constraint itself is satisfied to better than $0.01\%$, so this residual is not an optimisation error. It arises from the intra-block pairs that are integrated out. These terms are all negative, which explains why $|\Lik|$ decreases monotonically. The likelihood is thus invariant up to a block-internal constant, as in a Kadanoff transformation.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.86\linewidth]{loglik_0_4.png}
+\caption{(a) $\Lik_\ell/\Lik_0$. Since $\Lik<0$, a decreasing ratio means that $|\Lik|$ shrinks. (b) Change relative to the previous level; the dashed line marks 1\%.}
+\label{fig:loglik}
+\end{figure}
+
+\subsection{Degree distribution}
+
+The slope of the high-degree tail stays between $-2.64$ and $-2.48$ for $\ell=0$--$4$ (\cref{fig:degree}). The scale-free tail of the visibility graph is therefore approximately invariant under the RG.
+
+\begin{figure}[H]
+\centering
+\IfFileExists{figures/degree_distribution_0_4.png}{%
+\begin{subfigure}[b]{0.50\linewidth}\centering
+  \includegraphics[width=\linewidth]{degree_distribution_0_4.png}\caption{Degree distributions.}
+\end{subfigure}\hfill
+\begin{subfigure}[b]{0.45\linewidth}\centering
+  \includegraphics[width=\linewidth]{degree_slope_0_4.png}\caption{Tail slope.}
+\end{subfigure}}{%
+\includegraphics[width=0.48\linewidth]{degree_slope_0_4.png}}
+\caption{Slope of a log--log fit to the high-degree tail ($k\ge10$) of the degree distribution, levels 0--4.}
+\label{fig:degree}
+\end{figure}
+
+% ==================================================================
+\section{Inconsistencies}
+\label{sec:inconsistencies}
+% ==================================================================
+
+\subsection{Reconstruction at coarse levels}
+\label{sec:inc_recon}
+
+At higher levels the reconstructed graph no longer matches the coarse-grained network (\cref{fig:levels710}). We attribute this to three causes. First, \eqref{eq:rg_loss} is a scalar constraint shared by $|\Sset_\ell|$ networks and is therefore under-determined: a supernode linked to every other node can satisfy it. Second, the optimisation does not converge at $\ell=8$--$10$, where the loss stalls at $5.6$, $47.8$ and $128.7$. Third, errors accumulate, because $P^{(\ell)}$ is built from the networks of all earlier levels. Imposing the condition per supernode or per block pair would remove most of this degeneracy.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[height=0.6\textheight]{rg_levels_7_10.png}
+\caption{Levels $\ell=7$ (top) to $10$ (bottom), arranged as in \cref{fig:levels04}. Stripes dominate $P^{(\ell)}$, and the reconstruction no longer matches $A^{(\ell)}$.}
+\label{fig:levels710}
+\end{figure}
+
+\subsection{Semigroup property}
+\label{sec:semigroup}
+
+Each step $\R_\ell$ consists of three nonlinear operations: threshold clustering on $\DB$, the embedding \eqref{eq:super_embed}, and the non-convex training of $\{f^{(\ell)}_S\}$. An RG transformation should satisfy
+\begin{equation}
+  \R_{b_2}\circ\R_{b_1} = \R_{b_1b_2}.
+  \label{eq:semigroup}
+\end{equation}
+For threshold-based merging, this requires that a supernode respect the min-distance ordering of its children. If $i$ and $j$, with $d(i,j)\le\min\{d(i,k),d(j,k)\}$, merge into $S$, then for all other nodes $k,m$
+\begin{align}
+  d(S,k)\ &\ge\ \min\{d(i,k),\,d(j,k)\}\ \ge\ d(i,j), \label{eq:reducibility}\\
+  \min_{c\in\{i,j\}}d(c,k)\ \le\ \min_{c\in\{i,j\}}d(c,m)\ &\Longrightarrow\ d(S,k)\ \le\ d(S,m). \label{eq:order}
+\end{align}
+\Cref{eq:reducibility} is the reducibility property of hierarchical clustering~\cite{LanceWilliams1967}. Together with \eqref{eq:order}, it yields nested partitions and an idempotent threshold map, $\R_\varepsilon\circ\R_\varepsilon=\R_\varepsilon$. Single linkage, $d(S,k)=\min_c d(c,k)$, satisfies both conditions.
+
+The Bhattacharyya scheme violates them. The embedding \eqref{eq:super_embed} produces a broad $\sigma_S$, and the mean term of \eqref{eq:bd_diag} is divided by $\sigma_S^2+\sigma_k^2$, so a broad supernode is close to every node around it. As a one-dimensional example, take $i=\N(-1,0.1^2)$, $j=\N(1,0.1^2)$ and $k=\N(3.2,0.1^2)$. Then $\DB(i,j)=50.0$, $\DB(j,k)=60.5$ and $\DB(i,k)=220.5$, so $i$ and $j$ merge first. Solving \eqref{eq:super_embed} gives $S=\N(0,1.00^2)$, for which $\DB(S,k)=3.34$. This is far below $\min\{\DB(i,k),\DB(j,k)\}=60.5$ and even below $\DB(i,j)$, in violation of \eqref{eq:reducibility}. For $50\le\varepsilon<60.5$, one application of $\R_\varepsilon$ merges only $\{i,j\}$, whereas a second application at the same threshold also absorbs $k$. Hence $\R_\varepsilon\circ\R_\varepsilon\neq\R_\varepsilon$.
+
+The effective interactions break \eqref{eq:semigroup} independently. Because they come from a non-convex, degenerate optimisation, couplings obtained in two steps are not a composable function of the microscopic couplings.
+
+% ==================================================================
+\section{Future directions}
+\label{sec:future}
+% ==================================================================
+
+The geometric RG~\cite{GarciaPerez2018GRG} is a semigroup by construction: blocks of consecutive nodes on $\mathbb{S}^1$ nest, and supernodes receive
+\begin{equation}
+  \kappa'_S = \Big(\sum_{i\in\C(S)}\kappa_i^{\beta}\Big)^{1/\beta},\qquad
+  \theta'_S = \left(\frac{\sum_{i}(\theta_i\kappa_i)^{\beta}}{\sum_{i}\kappa_i^{\beta}}\right)^{1/\beta}.
+\end{equation}
+For weighted networks, Zheng \emph{et al.}~\cite{Zheng2024WGR} renormalise weights by a $\phi$-norm; the limit $\phi\to\infty$ selects the maximum weight:
+\begin{equation}
+  \omega'_{IJ} \propto \Big(\sum_{i\in\C(I)}\sum_{j\in\C(J)}\omega_{ij}^{\phi}\Big)^{1/\phi}.
+  \label{eq:wgr}
+\end{equation}
+
+Our aim is to preserve properties that are physically relevant to the system at hand, so we propose to learn the renormalisation rule,
+\begin{equation}
+  w'_{IJ} = f^{-1}\!\Bigg(\sum_{i\in\C(I)}\ \sum_{j\in\C(J)} f\big(w_{ij}\big)\Bigg),
+  \label{eq:learned_sum}
+\end{equation}
+where $f$ is a strictly monotone, invertible neural network~\cite{Wehenkel2019UMNN} shared by all supernodes and levels. The weights $w_{ij}$ may be edge weights or the decoder couplings $\theta_{ij}$, and the choice $f(x)=x^\phi$ recovers \eqref{eq:wgr}. With a fixed $f$ and nested blocks, $f\circ f^{-1}$ cancels between steps,
+\begin{equation}
+  w''_{\mathcal{I}\mathcal{J}}
+  = f^{-1}\Big(\sum_{a,b} f\circ f^{-1}\Big(\sum_{i\in I_a,\,j\in J_b} f(w_{ij})\Big)\Big)
+  = f^{-1}\Big(\sum_{i\in\bigcup_a I_a}\ \sum_{j\in\bigcup_b J_b} f(w_{ij})\Big),
+\end{equation}
+so \eqref{eq:learned_sum} satisfies \eqref{eq:semigroup} (\cref{fig:semigroup}). The function $f$ would be trained to keep chosen observables $\Omega_a$ invariant along the flow, for example the strength distribution, spectral signatures or $\ln P(G|Z)$:
+\begin{equation}
+  \mathcal{J}_f = \sum_{\ell}\sum_a \big\|\hat\Omega_a(G^{(\ell)}_f)-\hat\Omega_a(G^{(0)})\big\|^2 .
+\end{equation}
+A single $f$ replaces one network per supernode. This removes the degeneracy discussed in \cref{sec:inc_recon}, and the learned $f$ can be compared directly with the power law $x^\phi$.
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzcd}[column sep=6.2em, row sep=3.6em, every label/.append style={font=\small}]
+  \{w_{ij}\} \arrow[r, "\R_{b_1}:\ f^{-1}(\Sigma f)"] \arrow[rr, bend right=22, swap, "\R_{b_1b_2}:\ f^{-1}(\Sigma f)"] &
+  \{w'_{IJ}\} \arrow[r, "\R_{b_2}:\ f^{-1}(\Sigma f)"] &
+  \{w''_{\mathcal{I}\mathcal{J}}\}
+\end{tikzcd}
+\caption{Two RG steps equal one: the rule \eqref{eq:learned_sum} forms a semigroup.}
+\label{fig:semigroup}
+\end{figure}
+
+% ==================================================================
+\begin{thebibliography}{99}
+\small
+\bibitem{Kadanoff1966} L.~P. Kadanoff, Scaling laws for Ising models near $T_c$, \emph{Physics Physique Fizika} \textbf{2}, 263 (1966).
+\bibitem{Wilson1971} K.~G. Wilson, Renormalization group and critical phenomena. I, \emph{Phys. Rev. B} \textbf{4}, 3174 (1971).
+\bibitem{Gabrielli2025} A.~Gabrielli, D.~Garlaschelli, S.~P. Patil, and M.~Á. Serrano, Network renormalization, \emph{Nat. Rev. Phys.} \textbf{7}, 203--219 (2025). \href{https://doi.org/10.1038/s42254-025-00817-5}{doi:10.1038/s42254-025-00817-5}
+\bibitem{Song2005} C.~Song, S.~Havlin, and H.~A. Makse, Self-similarity of complex networks, \emph{Nature} \textbf{433}, 392--395 (2005).
+\bibitem{Tian2024RRG} Y.~Tian, Y.~Xu, and P.~Sun, Fast renormalizing the structures and dynamics of ultra-large systems via random renormalization group, \href{https://arxiv.org/abs/2401.15899}{arXiv:2401.15899} (2024).
+\bibitem{Villegas2023LRG} P.~Villegas, T.~Gili, G.~Caldarelli, and A.~Gabrielli, Laplacian renormalization group for heterogeneous networks, \emph{Nat. Phys.} \textbf{19}, 445--450 (2023).
+\bibitem{Caldarelli2024LRGintro} G.~Caldarelli, A.~Gabrielli, T.~Gili, and P.~Villegas, Laplacian renormalization group: an introduction to heterogeneous coarse-graining, \href{https://arxiv.org/abs/2406.02337}{arXiv:2406.02337} (2024).
+\bibitem{GarciaPerez2018GRG} G.~García-Pérez, M.~Boguñá, and M.~Á. Serrano, Multiscale unfolding of real networks by geometric renormalization, \emph{Nat. Phys.} \textbf{14}, 583--589 (2018).
+\bibitem{Serrano2008S1} M.~Á. Serrano, D.~Krioukov, and M.~Boguñá, Self-similarity of complex networks and hidden metric spaces, \emph{Phys. Rev. Lett.} \textbf{100}, 078701 (2008).
+\bibitem{Zheng2024WGR} M.~Zheng, G.~García-Pérez, M.~Boguñá, and M.~Á. Serrano, Geometric renormalization of weighted networks, \emph{Commun. Phys.} \textbf{7}, 97 (2024). \href{https://doi.org/10.1038/s42005-024-01589-7}{doi:10.1038/s42005-024-01589-7}
+\bibitem{Gfeller2007} D.~Gfeller and P.~De~Los~Rios, Spectral coarse graining of complex networks, \emph{Phys. Rev. Lett.} \textbf{99}, 038701 (2007).
+\bibitem{Kingma2014VAE} D.~P. Kingma and M.~Welling, Auto-encoding variational Bayes, \emph{Proc. ICLR} (2014), \href{https://arxiv.org/abs/1312.6114}{arXiv:1312.6114}.
+\bibitem{Kipf2016VGAE} T.~N. Kipf and M.~Welling, Variational graph auto-encoders, \href{https://arxiv.org/abs/1611.07308}{arXiv:1611.07308} (2016).
+\bibitem{Bhattacharyya1943} A.~Bhattacharyya, On a measure of divergence between two statistical populations defined by their probability distributions, \emph{Bull. Calcutta Math. Soc.} \textbf{35}, 99--109 (1943).
+\bibitem{Lacasa2008} L.~Lacasa, B.~Luque, F.~Ballesteros, J.~Luque, and J.~C. Nuño, From time series to complex networks: the visibility graph, \emph{PNAS} \textbf{105}, 4972--4975 (2008).
+\bibitem{LanceWilliams1967} G.~N. Lance and W.~T. Williams, A general theory of classificatory sorting strategies: 1. Hierarchical systems, \emph{Comput. J.} \textbf{9}, 373--380 (1967).
+\bibitem{Wehenkel2019UMNN} A.~Wehenkel and G.~Louppe, Unconstrained monotonic neural networks, \emph{NeurIPS} \textbf{32} (2019).
+\end{thebibliography}
+
+\end{document}
